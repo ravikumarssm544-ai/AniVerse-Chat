@@ -1,0 +1,569 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/material.dart';
+import 'firebase_options.dart';
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
+  runApp(const AniVerseFirebaseApp());
+}
+
+class AniVerseFirebaseApp extends StatelessWidget {
+  const AniVerseFirebaseApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'AniVerse Chat',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData.dark().copyWith(
+        scaffoldBackgroundColor: const Color(0xFF0D0E15),
+        colorScheme: const ColorScheme.dark(
+          primary: Color(0xFFFF3B6B),
+          secondary: Color(0xFF6C63FF),
+          surface: Color(0xFF171926),
+        ),
+        appBarTheme: const AppBarTheme(
+          backgroundColor: Color(0xFF141622),
+          elevation: 0,
+        ),
+      ),
+      home: const AuthGate(),
+    );
+  }
+}
+
+// LOGIN ಆಗಿದ್ದರೆ ನೇರವಾಗಿ Chat ಗೆ, ಇಲ್ಲದಿದ್ದರೆ Login Screen ಗೆ ಕಳುಹಿಸುವ Gate
+class AuthGate extends StatelessWidget {
+  const AuthGate({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<User?>(
+      stream: FirebaseAuth.instance.authStateChanges(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+        if (snapshot.hasData && snapshot.data != null) {
+          return AnimeLiveChatScreen(user: snapshot.data!);
+        }
+        return const FirebaseEmailLoginScreen();
+      },
+    );
+  }
+}
+
+// 1. REAL FIREBASE EMAIL LOGIN / SIGN UP SCREEN
+class FirebaseEmailLoginScreen extends StatefulWidget {
+  const FirebaseEmailLoginScreen({super.key});
+
+  @override
+  State<FirebaseEmailLoginScreen> createState() =>
+      _FirebaseEmailLoginScreenState();
+}
+
+class _FirebaseEmailLoginScreenState extends State<FirebaseEmailLoginScreen> {
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
+  final _nicknameController = TextEditingController(text: 'OtakuAkash');
+  final _favAnimeController = TextEditingController(text: 'One-Punch Man');
+
+  bool isSignUp = false;
+  bool isLoading = false;
+  String? errorMessage;
+
+  Future<void> _submitAuth() async {
+    final email = _emailController.text.trim();
+    final password = _passwordController.text.trim();
+    final nickname = _nicknameController.text.trim();
+    final favAnime = _favAnimeController.text.trim();
+
+    if (email.isEmpty || !email.contains('@')) {
+      setState(() => errorMessage = 'ದಯವಿಟ್ಟು ಸರಿಯಾದ Email ಹಾಕಿ.');
+      return;
+    }
+    if (password.length < 6) {
+      setState(() => errorMessage = 'Password ಕನಿಷ್ಠ 6 ಅಕ್ಷರಗಳಿರಬೇಕು.');
+      return;
+    }
+
+    setState(() {
+      isLoading = true;
+      errorMessage = null;
+    });
+
+    try {
+      if (isSignUp) {
+        final cred = await FirebaseAuth.instance.createUserWithEmailAndPassword(
+          email: email,
+          password: password,
+        );
+
+        final uid = cred.user!.uid;
+        final finalNick = nickname.isEmpty ? 'AnimeFan' : nickname;
+
+        await cred.user!.updateDisplayName(finalNick);
+
+        await FirebaseFirestore.instance.collection('users').doc(uid).set({
+          'uid': uid,
+          'email': email,
+          'nickname': finalNick,
+          'favAnime': favAnime.isEmpty ? 'Anime' : favAnime,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+      } else {
+        await FirebaseAuth.instance.signInWithEmailAndPassword(
+          email: email,
+          password: password,
+        );
+      }
+    } on FirebaseAuthException catch (e) {
+      setState(() {
+        errorMessage = e.message ?? 'Login / Sign Up ಸಮಸ್ಯೆ ಆಗಿದೆ.';
+      });
+    } catch (e) {
+      setState(() {
+        errorMessage = 'ಏನೋ ತಪ್ಪಾಗಿದೆ: $e';
+      });
+    } finally {
+      if (mounted) {
+        setState(() => isLoading = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Icon(
+                  Icons.bolt,
+                  size: 64,
+                  color: Color(0xFFFF3B6B),
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  'ANIVERSE CHAT',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 28,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 1.5,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  isSignUp
+                      ? 'Email ಮೂಲಕ ಹೊಸ Anime Fan ಖಾತೆ ರಚಿಸಿ'
+                      : 'ನಿಮ್ಮ Email & Password ಮೂಲಕ Login ಆಗಿ',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white70),
+                ),
+                const SizedBox(height: 24),
+
+                if (isSignUp) ...[
+                  TextField(
+                    controller: _nicknameController,
+                    decoration: const InputDecoration(
+                      labelText: 'Anime Nickname',
+                      prefixIcon: Icon(Icons.person_outline),
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _favAnimeController,
+                    decoration: const InputDecoration(
+                      labelText: 'ನೆಚ್ಚಿನ Anime (Optional)',
+                      prefixIcon: Icon(Icons.tv),
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+
+                TextField(
+                  controller: _emailController,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: const InputDecoration(
+                    labelText: 'Email Address',
+                    prefixIcon: Icon(Icons.email_outlined),
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                TextField(
+                  controller: _passwordController,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Password',
+                    prefixIcon: Icon(Icons.lock_outline),
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+
+                if (errorMessage != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    errorMessage!,
+                    style: const TextStyle(color: Colors.redAccent),
+                  ),
+                ],
+
+                const SizedBox(height: 20),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFFF3B6B),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                  onPressed: isLoading ? null : _submitAuth,
+                  child: isLoading
+                      ? const SizedBox(
+                          height: 20,
+                          width: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : Text(
+                          isSignUp ? 'CREATE ACCOUNT' : 'LOGIN',
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                ),
+                const SizedBox(height: 10),
+                TextButton(
+                  onPressed: () {
+                    setState(() {
+                      isSignUp = !isSignUp;
+                      errorMessage = null;
+                    });
+                  },
+                  child: Text(
+                    isSignUp
+                        ? 'ಈಗಾಗಲೇ ಖಾತೆ ಇದೆಯಾ? Login ಮಾಡಿ'
+                        : 'ಹೊಸ ಖಾತೆ ಬೇಕಾ? Sign Up ಮಾಡಿ',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// 2. LIVE FIRESTORE FANZAI-STYLE ANIME CHAT SCREEN
+class AnimeLiveChatScreen extends StatefulWidget {
+  final User user;
+
+  const AnimeLiveChatScreen({super.key, required this.user});
+
+  @override
+  State<AnimeLiveChatScreen> createState() => _AnimeLiveChatScreenState();
+}
+
+class _AnimeLiveChatScreenState extends State<AnimeLiveChatScreen> {
+  final List<String> rooms = [
+    'Shonen & Action',
+    'Isekai & Fantasy',
+    'Anime Edits & Memes',
+    'Late Night Otaku',
+  ];
+
+  String selectedRoom = 'Shonen & Action';
+  String currentNickname = 'AnimeFan';
+  bool markAsSpoiler = false;
+  final Set<String> revealedSpoilerIds = {};
+  final TextEditingController _msgController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _loadUserNickname();
+  }
+
+  Future<void> _loadUserNickname() async {
+    if (widget.user.displayName != null &&
+        widget.user.displayName!.trim().isNotEmpty) {
+      setState(() => currentNickname = widget.user.displayName!.trim());
+    }
+
+    final doc = await FirebaseFirestore.instance
+        .collection('users')
+        .doc(widget.user.uid)
+        .get();
+
+    if (doc.exists && doc.data()?['nickname'] != null) {
+      final nick = doc.data()!['nickname'].toString().trim();
+      if (nick.isNotEmpty && mounted) {
+        setState(() => currentNickname = nick);
+      }
+    }
+  }
+
+  Future<void> _sendMessage() async {
+    final text = _msgController.text.trim();
+    if (text.isEmpty) return;
+
+    _msgController.clear();
+    final spoilerFlag = markAsSpoiler;
+    setState(() => markAsSpoiler = false);
+
+    await FirebaseFirestore.instance.collection('messages').add({
+      'roomName': selectedRoom,
+      'senderName': currentNickname,
+      'senderEmail': widget.user.email ?? '',
+      'text': text,
+      'isSpoiler': spoilerFlag,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  String _formatTimestamp(Timestamp? ts) {
+    if (ts == null) return 'ಈಗ';
+    final dt = ts.toDate().toLocal();
+    final hour = dt.hour.toString().padLeft(2, '0');
+    final minute = dt.minute.toString().padLeft(2, '0');
+    return '$hour:$minute';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final messagesQuery = FirebaseFirestore.instance
+        .collection('messages')
+        .where('roomName', isEqualTo: selectedRoom)
+        .orderBy('createdAt', descending: false);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(selectedRoom, style: const TextStyle(fontSize: 17)),
+            Text(
+              '$currentNickname • ${widget.user.email ?? ''}',
+              style: const TextStyle(fontSize: 11, color: Colors.white60),
+            ),
+          ],
+        ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.logout),
+            tooltip: 'Logout',
+            onPressed: () async {
+              await FirebaseAuth.instance.signOut();
+            },
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          // Fandom Room Switcher
+          SizedBox(
+            height: 48,
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              itemCount: rooms.length,
+              itemBuilder: (context, index) {
+                final room = rooms[index];
+                final isSelected = room == selectedRoom;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text(room),
+                    selected: isSelected,
+                    selectedColor: const Color(0xFFFF3B6B),
+                    onSelected: (_) {
+                      setState(() {
+                        selectedRoom = room;
+                        revealedSpoilerIds.clear();
+                      });
+                    },
+                  ),
+                );
+              },
+            ),
+          ),
+          const Divider(height: 1),
+
+          // Live Firestore Messages Stream
+          Expanded(
+            child: StreamBuilder<QuerySnapshot>>(
+              stream: messagesQuery.snapshots(),
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (snapshot.hasError) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(
+                        'Messages load ಆಗುವಲ್ಲಿ ಸಮಸ್ಯೆ: ${snapshot.error}',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  );
+                }
+
+                final docs = snapshot.data?.docs ?? [];
+                if (docs.isEmpty) {
+                  return const Center(
+                    child: Text(
+                      'ಈ room ನಲ್ಲಿ ಇನ್ನೂ message ಇಲ್ಲ. ಮೊದಲು ನೀವು ಶುರು ಮಾಡಿ!',
+                      style: TextStyle(color: Colors.white60),
+                    ),
+                  );
+                }
+
+                return ListView.builder(
+                  padding: const EdgeInsets.all(12),
+                  itemCount: docs.length,
+                  itemBuilder: (context, index) {
+                    final doc = docs[index];
+                    final data = doc.data();
+                    final docId = doc.id;
+
+                    final sender = (data['senderName'] ?? 'AnimeFan').toString();
+                    final senderEmail = (data['senderEmail'] ?? '').toString();
+                    final text = (data['text'] ?? '').toString();
+                    final isSpoiler = data['isSpoiler'] == true;
+                    final ts = data['createdAt'] as Timestamp?;
+                    final isMe = senderEmail.isNotEmpty &&
+                        senderEmail == widget.user.email;
+
+                    final isRevealed = revealedSpoilerIds.contains(docId);
+                    final hideSpoiler = isSpoiler && !isRevealed;
+
+                    return Align(
+                      alignment:
+                          isMe ? Alignment.centerRight : Alignment.centerLeft,
+                      child: GestureDetector(
+                        onTap: isSpoiler
+                            ? () {
+                                setState(() {
+                                  if (isRevealed) {
+                                    revealedSpoilerIds.remove(docId);
+                                  } else {
+                                    revealedSpoilerIds.add(docId);
+                                  }
+                                });
+                              }
+                            : null,
+                        child: Container(
+                          margin: const EdgeInsets.only(bottom: 10),
+                          padding: const EdgeInsets.all(12),
+                          constraints: BoxConstraints(
+                            maxWidth: MediaQuery.of(context).size.width * 0.78,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isMe
+                                ? const Color(0xFF6C63FF)
+                                : const Color(0xFF1C1F30),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    sender,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 12,
+                                      color: Colors.amberAccent,
+                                    ),
+                                  ),
+                                  if (isSpoiler) ...[
+                                    const SizedBox(width: 6),
+                                    const Text(
+                                      '[SPOILER]',
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        color: Colors.orangeAccent,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                hideSpoiler
+                                    ? 'Spoiler ಮುಚ್ಚಲಾಗಿದೆ — ನೋಡಲು tap ಮಾಡಿ'
+                                    : text,
+                                style: TextStyle(
+                                  fontStyle: hideSpoiler
+                                      ? FontStyle.italic
+                                      : FontStyle.normal,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                _formatTimestamp(ts),
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  color: Colors.white60,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+
+          // Message Input Bar
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            color: const Color(0xFF141622),
+            child: Row(
+              children: [
+                IconButton(
+                  icon: Icon(
+                    Icons.visibility_off,
+                    color:
+                        markAsSpoiler ? Colors.orangeAccent : Colors.white54,
+                  ),
+                  tooltip: 'Spoiler Toggle',
+                  onPressed: () {
+                    setState(() => markAsSpoiler = !markAsSpoiler);
+                  },
+                ),
+                Expanded(
+                  child: TextField(
+                    controller: _msgController,
+                    decoration: InputDecoration(
+                      hintText: markAsSpoiler
+                          ? 'Spoiler message ಬರೆಯಿರಿ...'
+                          : 'Message ಬರೆಯಿರಿ...',
+                      border: InputBorder.none,
+                    ),
+                    onSubmitted: (_) => _sendMessage(),
+                  ),
+                ),
+   

@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "653613880097",
+    "project_id": "anivers-chat",
+    "storage_bucket": "anivers-chat.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:653613880097:android:a3d1fb256bff139f26a460",
+        "android_client_info": {
+          "package_name": "com.aniverse.chat"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCJe1xdwpEQpVmsImRlOmRbrrb-lwZFNx0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:653613880097:android:6235958a5710f8ed26a460",
+        "android_client_info": {
+          "package_name": "com.aniverse.chats"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCJe1xdwpEQpVmsImRlOmRbrrb-lwZFNx0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
